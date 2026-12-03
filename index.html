@@ -173,7 +173,65 @@ details.more summary{cursor:pointer;color:var(--accent);font-size:.9rem;font-wei
 .contato code{font-family:var(--f-mono);background:var(--chip);padding:2px 7px;border-radius:4px;user-select:all}
 footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-content:space-between;color:var(--muted);font-size:.82rem;border-top:1px solid var(--line);padding-top:16px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ===== layout novo: uma pergunta por vez ===== */
+.wrap{padding-bottom:120px}
+.btn-big{padding:12px 20px;border-radius:8px;cursor:pointer;font-size:1.05rem}
+select{min-height:38px}
+.summary{grid-template-columns:1.3fr repeat(4,1fr)}
+@media (max-width:980px){.summary{grid-template-columns:1fr 1fr}}
+.hello{background:var(--accent-soft);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:14px 0 8px}
+.sec-h h3{font-family:var(--f-display);font-weight:600;font-size:1.02rem;margin:0}
+.count{font-family:var(--f-mono);font-size:.82rem;color:var(--muted)}
+#rows,#rows-done{display:flex;flex-direction:column;gap:8px}
+.row.card{padding:14px 16px;gap:14px;box-shadow:0 2px 14px rgba(0,0,0,.06);border-left-width:5px}
+.r-step{font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;color:var(--warn);font-weight:600}
+.r-top{align-items:flex-start;justify-content:space-between}
+.r-main{flex:1 1 260px;min-width:0}
+.r-desc{font-family:var(--f-display);font-weight:600;font-size:1.05rem;flex:none}
+.r-sub{font-size:.85rem;color:var(--muted)}
+.r-sub .btn-link{font-size:.82rem;color:var(--muted)}
+.r-val{font-size:1rem;min-width:0}
+.r-val.neu{color:var(--muted)}
+.q{display:flex;flex-direction:column;gap:7px;min-width:0}
+.q-t{font-weight:600;font-size:.95rem}
+.opt-l{font-weight:400;color:var(--muted);font-size:.85rem}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{border-radius:999px;padding:8px 15px;background:var(--bg);min-height:40px}
+.opt[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.opts select{width:auto;max-width:100%;border-radius:999px;padding:8px 12px}
+.q input{min-height:40px}
+.q-num{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;background:var(--bg);border-radius:8px;padding:8px 10px;font-size:.9rem}
+.q-num input{background:var(--surface)}
+@media (max-width:520px){.q-num{grid-template-columns:1fr}}
+.r-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.r-foot span{display:flex;gap:6px 18px;flex-wrap:wrap}
+.r-foot .btn-link{color:var(--muted);font-size:.9rem}
+.r-foot .btn-link.btn-danger{color:var(--out)}
+.row.line{display:grid;grid-template-columns:1fr auto auto;gap:2px 14px;align-items:center;padding:9px 12px;border-left-width:5px}
+.row.line .l-name{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.row.line .l-info{font-size:.84rem;color:var(--muted);grid-column:1;overflow-wrap:anywhere;min-width:0}
+.row.line .r-val{grid-row:1/3;grid-column:2;font-size:.92rem}
+.row.line .btn-link{grid-row:1/3;grid-column:3;font-size:.88rem}
+.row.line.wait{opacity:.85}
+@media (max-width:520px){.row.line{grid-template-columns:1fr auto}.row.line .r-val{grid-row:1}.row.line .btn-link{grid-row:2;grid-column:2;justify-self:end}}
+.tag{display:inline-block;font-size:.72rem;border-radius:999px;padding:1px 8px;background:var(--chip);color:var(--muted);margin-left:6px;font-weight:500;white-space:nowrap}
+.tag.memo{background:var(--accent-soft);color:var(--accent)}
+.tag.warn{background:var(--warn-bg);color:var(--warn)}
+.send.ready{border-color:var(--in)}
+.after{background:var(--ok-bg);border-radius:8px;padding:10px 12px;font-size:.92rem}
+.export-row button{min-height:42px;padding:9px 16px}
+.btn-wa{background:#1B7646;border-color:#1B7646;color:#fff;font-weight:600}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.08);z-index:4}
+.dock.ready{background:var(--ok-bg)}
+.dock-in{max-width:1180px;margin:0 auto;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:14px;align-items:center}
+.prog{flex:1 1 auto;min-width:0}
+.prog b{font-family:var(--f-display)}
+#dock-btn{white-space:nowrap;min-height:42px;padding:9px 18px}
+.toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:.9rem;max-width:92vw;width:max-content;display:flex;gap:14px;align-items:center;z-index:5}
+.toast button{background:none;border:0;color:inherit;text-decoration:underline;padding:0;font-weight:600;white-space:nowrap}
 </style>
+
 </head>
 <body>
 <div class="wrap">
@@ -184,7 +242,7 @@ footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-
   <header class="top">
     <div>
       <h1>Extrato <em>Fácil</em></h1>
-      <p class="lede">Importe o extrato do banco, diga para cada lançamento se tem nota fiscal, qual a categoria e quem é o fornecedor ou cliente. No fim, baixe a planilha e envie ao seu contador.</p>
+      <p class="lede">Envie o extrato do banco e responda, para cada lançamento, do que se trata e se tem nota fiscal. A maior parte já vem preenchida. No fim, envie a planilha ao seu contador.</p>
     </div>
   </header>
 
@@ -249,51 +307,27 @@ footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-
   <!-- ===== Área de trabalho da empresa ===== -->
   <div id="v-app" hidden style="display:flex;flex-direction:column;gap:20px">
     <section class="panel" aria-labelledby="h-emp">
-      <h2 id="h-emp"><span class="step">1</span>Empresa</h2>
+      <h2 id="h-emp">Empresa</h2>
       <div class="emp-grid">
         <div id="emp-view"></div>
-        <label><span class="lbl">Competência</span><input id="emp-comp" type="month"></label>
+        <label><span class="lbl">Mês do extrato</span><select id="emp-comp"></select></label>
       </div>
     </section>
 
-    <details class="panel cat-panel" id="cat-panel">
-      <summary><b>Categorias de classificação</b><span><span class="op">Ver e editar</span><span class="cl">Recolher</span></span></summary>
-      <div class="cat-body">
-        <p class="hint">Opções que aparecem para classificar cada lançamento. Clique no × para remover.</p>
-        <div class="cats">
-          <div class="cat-col"><h3>Pagamentos</h3><div class="chipset" id="cs-pag"></div>
-            <form class="addf addcat" data-t="pag"><input placeholder="Nova categoria de pagamento" aria-label="Nova categoria de pagamento"><button type="submit">Adicionar</button></form></div>
-          <div class="cat-col"><h3>Recebimentos</h3><div class="chipset" id="cs-rec"></div>
-            <form class="addf addcat" data-t="rec"><input placeholder="Nova categoria de recebimento" aria-label="Nova categoria de recebimento"><button type="submit">Adicionar</button></form></div>
-        </div>
-        <div><button id="c-reset" type="button" class="btn-ghost">Restaurar lista padrão</button></div>
-      </div>
-    </details>
-
-    <section class="panel" aria-labelledby="h-imp">
-      <h2 id="h-imp"><span class="step">2</span>Bancos e extratos</h2>
-      <div class="contas-box">
-        <div>
-          <span class="lbl">Contas bancárias da empresa</span>
-          <div class="chipset" id="contas"></div>
-          <form class="addf" id="conta-form"><input id="conta-nome" placeholder="Ex.: Sicredi ag. 0000 c/c 12345-6" aria-label="Nova conta bancária"><button type="submit">Adicionar banco</button></form>
-          <p class="hint" style="margin-top:6px">Extratos OFX criam a conta sozinhos. Clique no nome para renomear.</p>
-        </div>
-        <label><span class="lbl">Este extrato é de qual conta?</span><select id="imp-conta"></select>
-          <span class="hint" style="display:block;margin-top:6px">Usado para arquivos Excel, CSV e PDF.</span></label>
-      </div>
+    <section class="panel" id="p-imp" aria-labelledby="h-imp">
+      <h2 id="h-imp"><span class="step">1</span>Extrato do banco</h2>
       <div id="drop" class="drop">
         <div>
-          <strong>Arraste o arquivo do extrato aqui</strong>
-          <p class="hint">Pode importar vários arquivos e de bancos diferentes; lançamentos repetidos são ignorados.</p>
+          <strong id="drop-t">Escolha o extrato do banco deste mês</strong>
+          <p class="hint">Ou arraste o arquivo para cá. Tem mais de um banco? Envie um extrato de cada vez; todos ficam na mesma lista.</p>
           <div class="fmts"><span class="fmt">.ofx</span><span class="fmt">.xlsx / .xls</span><span class="fmt">.csv</span><span class="fmt">.pdf</span></div>
         </div>
-        <label class="btn-primary" style="padding:9px 16px;border-radius:6px;cursor:pointer">
+        <label class="btn-primary btn-big">
           Escolher arquivo
           <input id="file" type="file" multiple accept=".ofx,.qfx,.xlsx,.xls,.xlsm,.ods,.csv,.txt,.pdf" hidden>
         </label>
       </div>
-      <p class="hint">O <b>OFX</b> é o formato mais confiável (no internet banking costuma aparecer como "Exportar para Money/OFX"). PDF é lido pelo texto da página; confira os valores depois. PDF escaneado (foto) não pode ser lido.</p>
+      <p class="hint">O <b>OFX</b> é o formato mais confiável (no internet banking costuma aparecer como "Exportar para Money/OFX"). PDF escaneado (foto) não pode ser lido. O extrato é lido só neste aparelho e o preenchimento fica salvo: pode parar e continuar depois.</p>
       <div id="status" class="status" hidden></div>
       <div id="map" hidden>
         <div style="display:flex;flex-direction:column;gap:12px">
@@ -313,16 +347,32 @@ footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-
           </div>
         </div>
       </div>
+      <details class="more" id="more-contas">
+        <summary>Contas bancárias da empresa</summary>
+        <div class="contas-box" style="margin-top:12px">
+          <div>
+            <span class="lbl">Contas cadastradas</span>
+            <div class="chipset" id="contas"></div>
+            <form class="addf" id="conta-form"><input id="conta-nome" placeholder="Ex.: Sicredi ag. 0000 c/c 12345-6" aria-label="Nova conta bancária"><button type="submit">Adicionar banco</button></form>
+            <p class="hint" style="margin-top:6px">Extratos OFX e a maioria dos PDFs criam a conta sozinhos. Clique no nome para renomear.</p>
+          </div>
+          <label><span class="lbl">Extrato em Excel ou CSV: de qual conta é?</span><select id="imp-conta"></select>
+            <span class="hint" style="display:block;margin-top:6px">Escolha antes de enviar o arquivo, quando o banco não vier identificado.</span></label>
+        </div>
+      </details>
     </section>
 
-    <section class="panel" aria-labelledby="h-cls">
-      <h2 id="h-cls"><span class="step">3</span>Classificar lançamentos</h2>
+    <section class="panel" id="p-cls" aria-labelledby="h-cls" hidden>
+      <h2 id="h-cls"><span class="step">2</span>Identificar os lançamentos</h2>
+      <div class="hello" id="hello"></div>
       <div class="summary">
-        <div class="kpi"><span class="lbl">Classificados</span><div class="v" id="k-prog">0 de 0</div><div class="bar"><i id="k-bar"></i></div></div>
+        <div class="kpi"><span class="lbl">Respondidos</span><div class="v" id="k-prog">0 de 0</div><div class="bar"><i id="k-bar"></i></div></div>
         <div class="kpi"><span class="lbl">Recebimentos</span><div class="v pos" id="k-in">R$ 0,00</div></div>
         <div class="kpi"><span class="lbl">Pagamentos</span><div class="v neg" id="k-out">R$ 0,00</div></div>
+        <div class="kpi"><span class="lbl">Aplicações e transferências</span><div class="v" id="k-mov">R$ 0,00</div></div>
         <div class="kpi"><span class="lbl">Sem nota</span><div class="v" id="k-sn">R$ 0,00</div></div>
       </div>
+      <p class="hint">Recebimentos e pagamentos <b>não incluem</b> aplicações, resgates nem transferências entre contas da própria empresa: esse dinheiro só mudou de lugar, não é receita nem despesa.</p>
       <div class="toolbar">
         <div class="chips" id="chips" role="group" aria-label="Filtro"></div>
         <div class="tools-r">
@@ -330,7 +380,15 @@ footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-
           <input id="q" type="search" placeholder="Buscar descrição, nome…" aria-label="Buscar">
         </div>
       </div>
-      <div id="rows"></div>
+      <div id="lists">
+        <div class="sec-h"><h3>Para você responder</h3><span class="count" id="n-pend"></span></div>
+        <div id="rows"></div>
+        <div id="done-box">
+          <div class="sec-h"><h3>Já preenchidos, é só conferir</h3><span class="count" id="n-done"></span></div>
+          <p class="hint" style="margin-bottom:8px">Tarifas, impostos, aplicações e o que se repete dos meses anteriores são preenchidos sozinhos. Se algo estiver errado, clique em Alterar.</p>
+          <div id="rows-done"></div>
+        </div>
+      </div>
       <datalist id="dl-nomes"></datalist>
       <details class="more">
         <summary>Adicionar lançamento manual</summary>
@@ -343,21 +401,46 @@ footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-
           <button id="n-add" class="btn-primary" type="button">Adicionar</button>
         </div>
       </details>
-      <div><button id="btn-clear" class="btn-ghost btn-danger" type="button">Apagar lançamentos desta empresa</button></div>
+      <div><button id="btn-clear" class="btn-ghost btn-danger" type="button">Apagar lançamentos deste mês</button></div>
     </section>
 
-    <section class="panel" aria-labelledby="h-exp">
-      <h2 id="h-exp"><span class="step">4</span>Enviar ao contador</h2>
-      <p class="hint">Baixe a planilha (Excel) e envie ao contador por e-mail ou WhatsApp. Ela traz os lançamentos classificados, resumos por categoria e por banco e a lista do que está sem nota. Para continuar depois em outro computador, abra o seu link e importe essa mesma planilha: a classificação volta como estava.</p>
+    <section class="panel send" id="p-exp" aria-labelledby="h-exp" hidden>
+      <h2 id="h-exp"><span class="step">3</span><span id="h-exp-t">Enviar ao contador</span></h2>
+      <p class="hint" id="exp-p"></p>
+      <div class="after" id="exp-after" hidden><b>O que acontece depois:</b> o escritório confere e, se tiver alguma dúvida, fala com você. No mês que vem, o que você respondeu agora já volta preenchido.</div>
       <div id="contato" class="contato" hidden></div>
       <div id="exp-warn" class="status warn" hidden></div>
       <div class="export-row">
+        <button id="btn-share" class="btn-primary" type="button" hidden>Enviar pelo WhatsApp ou e-mail</button>
+        <button id="btn-wa" class="btn-wa" type="button" hidden>Enviar pelo WhatsApp</button>
+        <button id="btn-mail" class="btn-primary" type="button" hidden>Enviar por e-mail</button>
         <button id="btn-export" class="btn-primary" type="button">Baixar planilha Excel</button>
         <button id="btn-copy" type="button">Copiar resumo</button>
       </div>
       <pre id="sumtxt" class="sumtxt"></pre>
+      <p class="hint">Para continuar em outro computador, abra o seu link e envie essa mesma planilha no passo 1: as respostas voltam como estavam.</p>
     </section>
+
+    <details class="panel cat-panel" id="cat-panel" hidden>
+      <summary><b>Categorias</b><span><span class="op">Ver e editar</span><span class="cl">Recolher</span></span></summary>
+      <div class="cat-body">
+        <p class="hint">Opções que aparecem para identificar cada lançamento. Clique no × para remover.</p>
+        <div class="cats">
+          <div class="cat-col"><h3>Pagamentos</h3><div class="chipset" id="cs-pag"></div>
+            <form class="addf addcat" data-t="pag"><input placeholder="Nova categoria de pagamento" aria-label="Nova categoria de pagamento"><button type="submit">Adicionar</button></form></div>
+          <div class="cat-col"><h3>Recebimentos</h3><div class="chipset" id="cs-rec"></div>
+            <form class="addf addcat" data-t="rec"><input placeholder="Nova categoria de recebimento" aria-label="Nova categoria de recebimento"><button type="submit">Adicionar</button></form></div>
+        </div>
+        <div><button id="c-reset" type="button" class="btn-ghost">Restaurar lista padrão</button></div>
+      </div>
+    </details>
   </div>
+
+  <div class="dock" id="dock" hidden><div class="dock-in">
+    <div class="prog"><span id="prog-t"></span><div class="bar"><i id="prog-b"></i></div></div>
+    <button type="button" class="btn-primary" id="dock-btn">Próximo</button>
+  </div></div>
+  <div class="toast" id="toast" hidden><span id="toast-t"></span><button type="button" id="toast-u">Desfazer</button></div>
 
   <footer class="foot">
     <span id="foot-nome"></span>
@@ -367,6 +450,6 @@ footer.foot{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;justify-
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="clientes.js"></script>
-<script src="app.js?v=20261020a"></script>
+<script src="app.js?v=20261202a"></script>
 </body>
 </html>

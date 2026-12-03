@@ -47,3 +47,14 @@ Depois de qualquer alteração, clique em **Baixar clientes.js** e substitua o a
 ## E-mail e WhatsApp
 
 Edite o início do `app.js` no GitHub (lápis), preencha `email` e `whatsapp` e faça **Commit changes**.
+
+## Versão de dezembro/2026
+
+- **Totais:** Recebimentos e Pagamentos não incluem mais aplicações, resgates nem transferências entre contas da própria empresa. Esses valores aparecem à parte ("Aplicações e transferências") na tela, no resumo e na planilha (coluna "Movimentação interna" e bloco próprio no "Resumo por categoria").
+- **Mês do extrato:** cada mês fica separado. A tela e a planilha mostram só o mês escolhido.
+- **Uma pergunta por vez:** o cliente responde um lançamento de cada vez; os iguais são preenchidos juntos, e o que se repete dos meses anteriores volta preenchido.
+- **Nota fiscal:** opção "Não precisa" (automática em tarifas, impostos, aplicações, transferências, salários, empréstimos). Na planilha sai como "Não se aplica".
+- **Não sei, perguntar ao contador:** o lançamento vai marcado como "Dúvida" na planilha.
+- **Nome do fornecedor/cliente:** é sugerido a partir do extrato e deixou de ser obrigatório. Para voltar a exigir, mude `nomeObrigatorio` para `true` no início do `app.js`.
+- **PDF da Stone/Ton:** agora lê o nome completo de cada lançamento. Quem já tinha importado pode enviar o mesmo PDF de novo: as descrições são atualizadas e as respostas são mantidas.
+- **Envio:** preencha `email` e `whatsapp` no início do `app.js` para aparecerem os botões "Enviar pelo WhatsApp" e "Enviar por e-mail". No celular aparece o botão de compartilhar a planilha direto.
