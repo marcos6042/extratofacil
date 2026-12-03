@@ -58,3 +58,11 @@ Edite o início do `app.js` no GitHub (lápis), preencha `email` e `whatsapp` e 
 - **Nome do fornecedor/cliente:** é sugerido a partir do extrato e deixou de ser obrigatório. Para voltar a exigir, mude `nomeObrigatorio` para `true` no início do `app.js`.
 - **PDF da Stone/Ton:** agora lê o nome completo de cada lançamento. Quem já tinha importado pode enviar o mesmo PDF de novo: as descrições são atualizadas e as respostas são mantidas.
 - **Envio:** preencha `email` e `whatsapp` no início do `app.js` para aparecerem os botões "Enviar pelo WhatsApp" e "Enviar por e-mail". No celular aparece o botão de compartilhar a planilha direto.
+
+## Notas fiscais (XML) — carregadas pelo escritório
+
+- Na **Área do escritório**, quadro "Notas fiscais (XML)": escolha a pasta com os XMLs (pode ser a pasta de todos os clientes de uma vez). Lê NF-e (completa ou resumo da SEFAZ), NFS-e do padrão nacional e CT-e. Cada nota vai para a empresa certa pelo CNPJ: destinatário/tomador = entrada (cruza com pagamentos); emitente = saída (cruza com recebimentos).
+- Clique em **Baixar notas.js** e envie o arquivo ao GitHub. Ele é criptografado: cada empresa só abre as próprias notas, com o código de acesso dela.
+- No extrato do cliente, o lançamento que casa com uma nota (nome ou CNPJ + valor, total ou parcela, até 120 dias depois da emissão ou do vencimento) já vem com "tem nota", número e fornecedor.
+- A planilha traz a coluna "Nota no XML (escritório)" e a aba "Notas sem lançamento".
+- Se gerar **novo código** para um cliente, baixe e envie de novo o `clientes.js` **e** o `notas.js`.

@@ -291,11 +291,21 @@ select{min-height:38px}
         <div><button class="btn-primary" type="submit">Cadastrar</button></div>
       </form>
     </section>
+    <section class="panel" aria-labelledby="h-nf">
+      <h2 id="h-nf">Notas fiscais (XML)</h2>
+      <p class="hint">Carregue os XMLs das notas (NF-e, NFS-e do padrão nacional e CT-e) de qualquer cliente: cada nota vai sozinha para a empresa certa, pelo CNPJ. Quando o cliente enviar o extrato, os pagamentos que casarem com uma nota já aparecem com "tem nota", o número e o fornecedor preenchidos. Notas emitidas pelo cliente (saída) são cruzadas com os recebimentos.</p>
+      <div class="row-flex">
+        <label class="btn-primary" style="padding:8px 14px;border-radius:6px;cursor:pointer">Escolher pasta de XMLs<input id="nf-dir" type="file" webkitdirectory multiple hidden></label>
+        <label style="border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer">Escolher arquivos<input id="nf-files" type="file" accept=".xml" multiple hidden></label>
+      </div>
+      <div id="nf-msg" class="status" hidden></div>
+    </section>
     <section class="panel" aria-labelledby="h-pub">
       <h2 id="h-pub">Publicar alterações</h2>
-      <p class="hint">Depois de cadastrar, excluir clientes, gerar novos códigos ou trocar a senha, baixe o arquivo <b>clientes.js</b> e substitua o que está no GitHub. Os links novos só funcionam depois disso.</p>
+      <p class="hint">Depois de cadastrar, excluir clientes, gerar novos códigos ou trocar a senha, baixe o arquivo <b>clientes.js</b> e substitua o que está no GitHub. Os links novos só funcionam depois disso. Depois de carregar notas fiscais, baixe o <b>notas.js</b> e envie do mesmo jeito.</p>
       <div class="row-flex">
         <button id="off-export" class="btn-primary" type="button">Baixar clientes.js</button>
+        <button id="off-export-nf" type="button">Baixar notas.js</button>
         <form class="row-flex" id="pw-form" style="flex:1 1 320px">
           <input id="pw-new" type="password" placeholder="Nova senha do escritório (mín. 10 caracteres)" autocomplete="new-password" style="flex:1 1 220px" aria-label="Nova senha">
           <button type="submit">Trocar senha</button>
@@ -450,6 +460,6 @@ select{min-height:38px}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="clientes.js"></script>
-<script src="app.js?v=20261202a"></script>
+<script src="app.js?v=20261203a"></script>
 </body>
 </html>

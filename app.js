@@ -81,6 +81,134 @@ const normCode=c=>String(c||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
 const fmtCode=c=>normCode(c).replace(/(.{4})(?=.)/g,"$1-");
 function newCode(){const A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",r=crypto.getRandomValues(new Uint8Array(12));return[...r].map(x=>A[x%A.length]).join("")}
 
+/* ---------- notas fiscais (XML carregado pelo escritório) ---------- */
+let NOTAS=[];   // notas da empresa aberta: {k chave, t "E" entrada | "S" saída, n número, d emissão, c CNPJ e x nome da outra parte, v valor, p [[vencimento,valor]], g}
+const eqv=(a,b)=>Math.abs(a-b)<0.005;
+const addDays=(iso,n)=>{const d=new Date(iso+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const dayDiff=(a,b)=>Math.abs((new Date(a+"T12:00:00Z")-new Date(b+"T12:00:00Z"))/864e5);
+const NF_PRAZO=120;   // a nota pode ser paga até 120 dias depois da emissão ou do vencimento, em qualquer mês
+const NF_STOP=new Set(["LTDA","EPP","EIRELI","CIA","DOS","DAS","MEI","COM"]);
+async function fetchNotas(){try{await loadScript("notas.js?t="+Date.now())}catch(e){}}
+async function notasDe(code){const db=window.EF_NOTAS||{},c=normCode(code),rec=db[await sha("ef:"+c)];if(!rec)return[];try{const l=await dec(rec,c);return Array.isArray(l)?l:[]}catch(e){return[]}}
+function nfParts(nf){
+  const base=nf.p&&nf.p.length?nf.p.map((p,i)=>({key:nf.k+"#"+i,nf,venc:p[0]||nf.d,valor:p[1],parc:nf.p.length>1?`${i+1}/${nf.p.length}`:""})):[];
+  if(base.length!==1||!eqv(base[0].valor,nf.v))base.push({key:nf.k+"#T",nf,venc:nf.d,valor:nf.v,parc:""});
+  if(nf.b&&!eqv(nf.b,nf.v))base.push({key:nf.k+"#B",nf,venc:nf.d,valor:nf.b,parc:""});   // valor bruto (antes das retenções)
+  return base;
+}
+const nfWhole=k=>/#[TB]$/.test(k);
+const nfCanon=nf=>{const p=nfParts(nf).filter(x=>!x.key.endsWith("#B"));return p.length>1?p.filter(x=>!nfWhole(x.key)):p};
+function nfFree(p,used){
+  if(used.has(p.key))return false;
+  if(nfWhole(p.key)){for(const u of used)if(u.startsWith(p.nf.k+"#"))return false;return true}
+  return!used.has(p.nf.k+"#T")&&!used.has(p.nf.k+"#B");
+}
+function nfName(desc,nf){
+  const dd=digits(desc);if(nf.c&&nf.c.length>=11&&dd.includes(nf.c))return true;
+  const k=" "+normKey(desc)+" ",w=normKey(nf.x).split(" ").filter(t=>t.length>=3&&!NF_STOP.has(t));
+  if(!w.length)return false;
+  if(w.length===1)return w[0].length>=5&&k.includes(" "+w[0]+" ");
+  if(!k.includes(" "+w[0]+" "))return false;
+  if(k.includes(" "+w[1]))return true;
+  const tail=k.split(" "+w[0]+" ").pop().trim().split(" ")[0]||"";   // segundo termo cortado no extrato
+  return tail.length>=3&&w[1].startsWith(tail);
+}
+const nfPart=key=>{for(const nf of NOTAS){if(key.startsWith(nf.k+"#")){const p=nfParts(nf).find(p=>p.key===key);if(p)return p}}return null};
+function nfUsed(){
+  const used=new Set();
+  for(const r of S.rows){
+    if(r.nfKey){used.add(r.nfKey);continue}
+    const num=String(r.numNota||"").split("(")[0].replace(/\D/g,"").replace(/^0+/,"");if(!num)continue;
+    for(const nf of NOTAS){if(String(nf.n).replace(/^0+/,"")!==num)continue;const p=nfParts(nf).find(p=>eqv(p.valor,Math.abs(r.valor))&&nfFree(p,used));if(p){used.add(p.key);break}}
+  }
+  return used;
+}
+function nfCands(r){
+  const t=r.valor<0?"E":"S",a=Math.abs(r.valor),out=[];
+  for(const nf of NOTAS){
+    if(nf.t!==t)continue;const name=nfName(r.desc,nf);
+    for(const p of nfParts(nf)){
+      const val=eqv(p.valor,a);if(!val&&!name)continue;
+      if(r.data<addDays(nf.d,-5)||r.data>addDays(p.venc>nf.d?p.venc:nf.d,NF_PRAZO))continue;
+      out.push({p,name,val,dist:dayDiff(r.data,p.venc)});
+    }
+  }
+  return out;
+}
+/* nome + valor = encontrada; só valor = aceita apenas se for a única nota possível, perto do vencimento */
+function nfBest(r,used,strict){
+  const c=nfCands(r).filter(x=>x.val&&nfFree(x.p,used));if(!c.length)return null;
+  const strong=c.filter(x=>x.name).sort((a,b)=>a.dist-b.dist);if(strong.length)return strong[0].p;
+  if(strict||c.length!==1||c[0].dist>20||Math.abs(r.valor)<50)return null;
+  // só pelo valor: tem de ser a única nota e o único lançamento desse valor no período
+  const p=c[0].p,lo=addDays(p.nf.d,-5),hi=addDays(p.venc>p.nf.d?p.venc:p.nf.d,NF_PRAZO);
+  if(S.rows.filter(o=>!o.nfKey&&(o.valor<0)===(r.valor<0)&&eqv(o.valor,r.valor)&&o.data>=lo&&o.data<=hi).length!==1)return null;
+  return p;
+}
+function nfApply(r,p,how){
+  r.nota="sim";r.numNota=p.nf.n+(p.parc?" ("+p.parc+")":"");r.nfKey=p.key;r.duvida=false;
+  if(how||!String(r.nome||"").trim())r.nome=tcase(p.nf.x);
+  if(!r.cat){
+    const t=tipoOf(r),l=PREFS.cats[t]||[],prev=S.rows.find(o=>o!==r&&o.cat&&!o.duvida&&tipoOf(o)===t&&normKey(o.nome)===normKey(r.nome));
+    r.cat=prev?prev.cat:t==="pag"?((p.nf.g==="comb"&&l.find(c=>/combust/i.test(c)))||l.find(c=>/fornecedor|mercadoria/i.test(c))||""):"";
+  }
+  r.auto=how;
+}
+function nfFill(r,used,strict){
+  if(!NOTAS.length||r.nfKey||r.duvida||isNeutra(r)||String(r.numNota||"").trim())return false;
+  const p=nfBest(r,used,strict||r.nota==="np");if(!p)return false;
+  used.add(p.key);nfApply(r,p,nfName(r.desc,p.nf)?"nf":"nfv");return true;
+}
+/* primeiro quem casa por nome e valor; só depois, com o que sobrou, quem casa apenas pelo valor */
+function nfPass(list,used){
+  const l=[...list].sort((a,b)=>(a.data||"").localeCompare(b.data||""));let n=0;
+  for(const strict of[true,false])for(const r of l)if(nfFill(r,used,strict))n++;
+  return n;
+}
+function applyNotas(){
+  if(!NOTAS.length||!S)return 0;
+  const n=nfPass(S.rows.filter(r=>!isDone(r)),nfUsed());if(n)save();return n;
+}
+function nfSug(r){
+  if(!NOTAS.length||r.nfKey||isNeutra(r))return[];const used=nfUsed();
+  return nfCands(r).filter(x=>nfFree(x.p,used)).sort((a,b)=>(b.val+b.name)-(a.val+a.name)||a.dist-b.dist).slice(0,4).map(x=>x.p);
+}
+/* leitura do XML: NF-e (completa ou resumo da SEFAZ), NFS-e do padrão nacional, CT-e e eventos de cancelamento */
+function parseNFe(text){
+  const doc=new DOMParser().parseFromString(text,"application/xml");
+  if(doc.getElementsByTagName("parsererror").length)return null;
+  const first=(el,n)=>el?el.getElementsByTagNameNS("*",n)[0]||null:null,xt=(el,n)=>{const x=first(el,n);return x?x.textContent.trim():""};
+  const ev=first(doc,"infEvento");
+  if(ev){
+    const chS=xt(ev,"chNFSe");if(chS)return first(ev,"e101101")||first(ev,"e105102")?{cancel:digits(chS)}:{skip:1};
+    return/^11011[01]$/.test(xt(ev,"tpEvento"))&&xt(ev,"tpEvento")==="110111"?{cancel:xt(ev,"chNFe")||xt(ev,"chCTe")}:{skip:1};
+  }
+  const res=doc.documentElement&&doc.documentElement.localName==="resNFe"?doc.documentElement:null;
+  if(res){const ch=xt(res,"chNFe");return{res:true,k:ch,n:String(parseInt(ch.slice(25,34),10)||""),d:xt(res,"dhEmi").slice(0,10),tp:xt(res,"tpNF"),v:parseFloat(xt(res,"vNF")),ec:digits(xt(res,"CNPJ")||xt(res,"CPF")),ex:xt(res,"xNome"),dc:"",dx:"",p:[],g:"",den:xt(res,"cSitNFe")!=="1"}}
+  const nfs=first(doc,"infNFSe");
+  if(nfs){
+    const dps=first(nfs,"infDPS"),em=[...nfs.children].find(c=>c.localName==="emit")||first(dps,"prest"),to=first(dps,"toma"),vals=[...nfs.children].find(c=>c.localName==="valores");
+    const cs=xt(nfs,"cStat"),v=parseFloat(xt(vals,"vLiq")),b=parseFloat(xt(first(dps,"vServPrest"),"vServ"));
+    return{k:(nfs.getAttribute("Id")||"").replace(/\D/g,"")||("nfse-"+xt(em,"CNPJ")+"-"+xt(nfs,"nNFSe")),n:xt(nfs,"nNFSe"),d:(xt(dps,"dhEmi")||xt(dps,"dCompet")||xt(nfs,"dhProc")).slice(0,10),tp:"1",
+      v:isFinite(v)?v:b,b:isFinite(b)?b:0,ec:digits(xt(em,"CNPJ")||xt(em,"CPF")),ex:xt(em,"xNome"),dc:to?digits(xt(to,"CNPJ")||xt(to,"CPF")):"",dx:xt(to,"xNome"),p:[],g:"",den:!!cs&&!/^1\d\d$/.test(cs)};
+  }
+  const cte=first(doc,"infCte");
+  if(cte){
+    const kd=n=>[...cte.children].find(c=>c.localName===n)||null,ide=kd("ide"),em=kd("emit"),t4=first(ide,"toma4"),t3=first(ide,"toma3");
+    const to=t4||(t3?kd({0:"rem",1:"exped",2:"receb",3:"dest"}[xt(t3,"toma")]||"dest"):null),vp=kd("vPrest"),cs=xt(first(doc,"infProt"),"cStat"),v=parseFloat(xt(vp,"vRec")||xt(vp,"vTPrest"));
+    if(!ide||!em)return null;
+    return{k:(cte.getAttribute("Id")||"").replace(/\D/g,""),n:xt(ide,"nCT"),d:xt(ide,"dhEmi").slice(0,10),tp:"1",v,ec:digits(xt(em,"CNPJ")),ex:xt(em,"xNome"),dc:to?digits(xt(to,"CNPJ")||xt(to,"CPF")):"",dx:xt(to,"xNome"),p:[],g:"",den:!!cs&&cs!=="100"};
+  }
+  const inf=first(doc,"infNFe");if(!inf)return null;
+  const kid=n=>[...inf.children].find(c=>c.localName===n)||null,ide=kid("ide"),emit=kid("emit"),dest=kid("dest"),tot=kid("total"),cobr=kid("cobr");
+  if(!ide||!emit)return null;
+  const cStat=xt(first(doc,"infProt"),"cStat");
+  const p=cobr?[...cobr.getElementsByTagNameNS("*","dup")].map(x=>[xt(x,"dVenc").slice(0,10),parseFloat(xt(x,"vDup"))]).filter(x=>isFinite(x[1])&&x[1]>0):[];
+  return{k:(inf.getAttribute("Id")||"").replace(/\D/g,"")||(xt(emit,"CNPJ")+"-"+xt(ide,"serie")+"-"+xt(ide,"nNF")),n:xt(ide,"nNF"),d:(xt(ide,"dhEmi")||xt(ide,"dEmi")).slice(0,10),tp:xt(ide,"tpNF"),
+    v:parseFloat(xt(tot,"vNF")),ec:digits(xt(emit,"CNPJ")||xt(emit,"CPF")),ex:xt(emit,"xNome"),dc:dest?digits(xt(dest,"CNPJ")||xt(dest,"CPF")):"",dx:xt(dest,"xNome"),
+    p,g:/^271[01]/.test(xt(inf,"NCM"))?"comb":"",den:!!cStat&&!/^(100|150)$/.test(cStat)};
+}
+
 /* ---------- telas ---------- */
 function show(v){for(const id of["v-gate","v-login","v-office","v-app"])$("#"+id).hidden=id!==v;if(v!=="v-app"){$("#dock").hidden=true;$("#toast").hidden=true}window.scrollTo(0,0)}
 function renderModebar(){
@@ -109,11 +237,11 @@ async function enterCode(raw){
   const db=window.EF_CLIENTES||{};
   const rec=db[await sha("ef:"+code)];
   if(!rec){gateMsg("Código de acesso não encontrado. Confira o link enviado pelo seu contador.");show("v-gate");return}
-  try{const info=await dec(rec,code);MODE="cliente";openEmpresa(info,true)}
+  try{const info=await dec(rec,code);await fetchNotas();NOTAS=await notasDe(code);MODE="cliente";openEmpresa(info,true)}
   catch(e){gateMsg("Não foi possível abrir o cadastro com este código.");show("v-gate")}
 }
 $("#gate-form").addEventListener("submit",e=>{e.preventDefault();enterCode($("#gate-code").value)});
-$("#gate-avulso").addEventListener("click",()=>{MODE="avulso";openEmpresa({id:"avulso"},false)});
+$("#gate-avulso").addEventListener("click",()=>{NOTAS=[];MODE="avulso";openEmpresa({id:"avulso"},false)});
 
 /* ---------- escritório ---------- */
 let OFF=null; // {senha, clientes:[{id,nome,fantasia,cnpj,cidade,codigo}], dirty}
@@ -123,29 +251,31 @@ $("#login-form").addEventListener("submit",async e=>{
   e.preventDefault();const pw=$("#login-pw").value;const msg=$("#login-msg");
   if(!window.EF_ESCRITORIO){msg.hidden=false;msg.textContent="Arquivo clientes.js não encontrado. Ele precisa estar na mesma pasta do index.html.";return}
   msg.hidden=false;msg.className="status";msg.textContent="Verificando…";
-  try{const data=await dec(window.EF_ESCRITORIO,pw);flush();OFF={senha:pw,clientes:data.clientes||[],dirty:false};MODE="escritorio";S=null;$("#login-pw").value="";msg.hidden=true;renderOffice();show("v-office");renderModebar()}
+  try{const data=await dec(window.EF_ESCRITORIO,pw);flush();OFF={senha:pw,clientes:data.clientes||[],dirty:false,dirtyN:false,notas:{}};await fetchNotas();for(const c of OFF.clientes){const l=await notasDe(c.codigo);if(l.length)OFF.notas[c.id]=l}MODE="escritorio";S=null;$("#login-pw").value="";msg.hidden=true;renderOffice();show("v-office");renderModebar()}
   catch(err){msg.className="status warn";msg.textContent="Senha incorreta."}
 });
 function linkFor(c){return location.origin+location.pathname+"#acesso="+fmtCode(c.codigo)}
 function offMsg(h,kind){const m=$("#off-msg");m.hidden=!h;m.className="status"+(kind?" "+kind:"");m.innerHTML=h||""}
 function renderOffice(){
   const list=[...OFF.clientes].sort((a,b)=>a.nome.localeCompare(b.nome));
-  $("#off-list").innerHTML=`<tr><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>Lançamentos neste computador</th><th></th></tr>`+
+  $("#off-list").innerHTML=`<tr><th>Empresa</th><th>CNPJ</th><th>Cidade</th><th>Lançamentos neste computador</th><th>Notas (XML)</th><th></th></tr>`+
     (list.length?list.map(c=>{const d=LS.get("ef-emp-"+c.id);const n=d&&d.rows?d.rows.length:0;
-      return`<tr data-id="${c.id}"><td><b>${esc(c.nome)}</b>${c.fantasia?`<br><span class="hint">${esc(c.fantasia)}</span>`:""}</td><td class="mono">${esc(cnpjFmt(c.cnpj))}</td><td>${esc(c.cidade||"")}</td><td class="mono">${n||"—"}</td>
-      <td class="acts"><button type="button" data-a="abrir">Abrir</button> <button type="button" data-a="link">Copiar link</button> <button type="button" data-a="codigo" title="Invalida o link antigo">Novo código</button> <button type="button" data-a="del" class="btn-danger">Excluir</button></td></tr>`}).join("")
-    :`<tr><td colspan="5" class="hint">Nenhum cliente cadastrado.</td></tr>`);
-  const d=$("#off-dirty");d.hidden=!OFF.dirty;d.innerHTML="Há alterações que ainda não estão no GitHub. Clique em <b>Baixar clientes.js</b> e substitua o arquivo no repositório.";
+      return`<tr data-id="${c.id}"><td><b>${esc(c.nome)}</b>${c.fantasia?`<br><span class="hint">${esc(c.fantasia)}</span>`:""}</td><td class="mono">${esc(cnpjFmt(c.cnpj))}</td><td>${esc(c.cidade||"")}</td><td class="mono">${n||"—"}</td><td class="mono">${(()=>{const l=OFF.notas[c.id]||[];return l.length?`${l.filter(x=>x.t==="E").length} ent. / ${l.filter(x=>x.t==="S").length} saída`:"—"})()}</td>
+      <td class="acts"><button type="button" data-a="abrir">Abrir</button> <button type="button" data-a="link">Copiar link</button> <button type="button" data-a="codigo" title="Invalida o link antigo">Novo código</button>${(OFF.notas[c.id]||[]).length?` <button type="button" data-a="nfclear">Limpar notas</button>`:""} <button type="button" data-a="del" class="btn-danger">Excluir</button></td></tr>`}).join("")
+    :`<tr><td colspan="6" class="hint">Nenhum cliente cadastrado.</td></tr>`);
+  const d=$("#off-dirty");d.hidden=!OFF.dirty&&!OFF.dirtyN;d.innerHTML=[OFF.dirty?"Há alterações no cadastro que ainda não estão no GitHub. Clique em <b>Baixar clientes.js</b> e substitua o arquivo no repositório.":"",OFF.dirtyN?"Há notas fiscais que ainda não estão no GitHub. Clique em <b>Baixar notas.js</b> e envie o arquivo ao repositório.":""].filter(Boolean).join("<br>");
 }
 $("#off-list").addEventListener("click",async e=>{
   const b=e.target.closest("button[data-a]");if(!b)return;const id=b.closest("tr").dataset.id;const c=OFF.clientes.find(x=>x.id===id);if(!c)return;
   const a=b.dataset.a;
-  if(a==="abrir"){const{codigo,...info}=c;openEmpresa(info,true)}
+  if(a==="abrir"){const{codigo,...info}=c;NOTAS=OFF.notas[c.id]||[];openEmpresa(info,true)}
+  else if(a==="nfclear"){if(!b.dataset.confirm){b.dataset.confirm="1";b.textContent="Confirmar";setTimeout(()=>{if(b.isConnected){delete b.dataset.confirm;b.textContent="Limpar notas"}},4000);return}
+    delete OFF.notas[c.id];OFF.dirtyN=true;renderOffice();offMsg(`Notas de <b>${esc(c.nome)}</b> removidas.`,"ok")}
   else if(a==="link"){const l=linkFor(c);try{await navigator.clipboard.writeText(l);offMsg(`Link de <b>${esc(c.fantasia||c.nome)}</b> copiado: <code>${esc(l)}</code>`,"ok")}catch(err){offMsg(`Link de <b>${esc(c.fantasia||c.nome)}</b>: <code>${esc(l)}</code>`)}}
   else if(a==="codigo"){if(!b.dataset.confirm){b.dataset.confirm="1";b.textContent="Confirmar";setTimeout(()=>{if(b.isConnected){delete b.dataset.confirm;b.textContent="Novo código"}},4000);return}
-    c.codigo=newCode();OFF.dirty=true;renderOffice();offMsg(`Novo código gerado para <b>${esc(c.nome)}</b>. O link antigo para de funcionar depois que o clientes.js for atualizado.`,"ok")}
+    c.codigo=newCode();OFF.dirty=true;if((OFF.notas[c.id]||[]).length)OFF.dirtyN=true;renderOffice();offMsg(`Novo código gerado para <b>${esc(c.nome)}</b>. O link antigo para de funcionar depois que o clientes.js for atualizado.`,"ok")}
   else if(a==="del"){if(!b.dataset.confirm){b.dataset.confirm="1";b.textContent="Confirmar exclusão";setTimeout(()=>{if(b.isConnected){delete b.dataset.confirm;b.textContent="Excluir"}},4000);return}
-    OFF.clientes=OFF.clientes.filter(x=>x!==c);OFF.dirty=true;renderOffice();offMsg(`${esc(c.nome)} removido do cadastro.`,"ok")}
+    OFF.clientes=OFF.clientes.filter(x=>x!==c);OFF.dirty=true;if(OFF.notas[c.id]){delete OFF.notas[c.id];OFF.dirtyN=true}renderOffice();offMsg(`${esc(c.nome)} removido do cadastro.`,"ok")}
 });
 $("#cad-form").addEventListener("submit",e=>{
   e.preventDefault();
@@ -186,6 +316,50 @@ $("#pw-form").addEventListener("submit",e=>{
   OFF.senha=p;OFF.dirty=true;$("#pw-new").value="";renderOffice();offMsg("Senha trocada nesta sessão. Baixe o clientes.js e envie ao GitHub para a nova senha valer.","ok");
 });
 
+/* ---------- notas fiscais: carga na Área do escritório ---------- */
+function nfMsg(h,kind){const m=$("#nf-msg");m.hidden=!h;m.className="status"+(kind?" "+kind:"");m.innerHTML=h||""}
+async function loadXmlFiles(files){
+  const xs=[...files].filter(f=>/\.xml$/i.test(f.name));
+  if(!xs.length){nfMsg("Nenhum arquivo .xml encontrado na seleção.","warn");return}
+  nfMsg(`Lendo ${xs.length} arquivo${xs.length>1?"s":""}…`);
+  const byCnpj={};for(const c of OFF.clientes)byCnpj[c.id]=c;
+  const cancel=new Set(),novos=[],stat={};let outros=0,inval=0;
+  for(const f of xs){
+    let o=null;try{o=parseNFe(await readText(f))}catch(e){}
+    if(!o){inval++;continue}
+    if(o.cancel){cancel.add(o.cancel);continue}
+    if(o.skip||o.den||!isFinite(o.v)||!o.d){inval++;continue}
+    const path=String(f.webkitRelativePath||f.name).replace(/\\/g,"/");
+    if(o.res){   // resumo da SEFAZ: não traz o destinatário; vale a pasta com o CNPJ da empresa
+      const pc=(path.match(/(?:^|\/)(\d{14})(?=\/)/)||[])[1];
+      if(/\/descartad/i.test(path)||!pc||!byCnpj[pc]||o.ec===pc){outros++;continue}
+      novos.push([byCnpj[pc],{k:o.k,t:"E",n:o.n,d:o.d,c:o.ec,x:o.ex,v:o.v,p:[],g:"",r:1}]);continue;
+    }
+    const cd=byCnpj[o.dc],ce=byCnpj[o.ec],nf=(t,c,x)=>{const z={k:o.k,t,n:o.n,d:o.d,c,x,v:o.v,p:o.p,g:t==="E"?o.g:""};if(o.b&&!eqv(o.b,o.v))z.b=o.b;return z};
+    if(cd&&o.ec!==o.dc)novos.push([cd,nf("E",o.ec,o.ex)]);
+    else if(ce&&o.tp!=="0")novos.push([ce,nf("S",o.dc,o.dx)]);
+    else outros++;
+  }
+  for(const[c,nf]of novos){
+    if(cancel.has(nf.k))continue;
+    const l=OFF.notas[c.id]||(OFF.notas[c.id]=[]),i=l.findIndex(x=>x.k===nf.k),st=stat[c.id]||(stat[c.id]={c,E:0,S:0,rep:0});
+    if(i>=0){if(!nf.r||l[i].r)l[i]=nf;st.rep++}else{l.push(nf);st[nf.t]++}
+  }
+  let canc=0;for(const id in OFF.notas){const n=OFF.notas[id].length;OFF.notas[id]=OFF.notas[id].filter(x=>!cancel.has(x.k));canc+=n-OFF.notas[id].length}
+  const parts=Object.values(stat).map(s=>`<b>${esc(s.c.fantasia||s.c.nome)}</b>: ${s.E} de entrada, ${s.S} de saída${s.rep?`, ${s.rep} já carregada${s.rep>1?"s":""}`:""}`);
+  if(parts.length||canc)OFF.dirtyN=true;
+  renderOffice();
+  nfMsg((parts.length?parts.join(" · "):"Nenhuma nota de cliente cadastrado nesta seleção.")+(canc?` · ${canc} cancelada${canc>1?"s":""} removida${canc>1?"s":""}`:"")+(outros?` · ${outros} de CNPJ não cadastrado (ignorada${outros>1?"s":""})`:"")+(inval?` · ${inval} arquivo${inval>1?"s":""} que não ${inval>1?"são":"é"} nota autorizada (eventos, canceladas, outros)`:"")+(parts.length?". Para o cliente ver, clique em <b>Baixar notas.js</b> e envie ao GitHub. Em <b>Abrir</b> você já confere o resultado.":""),parts.length?"ok":"warn");
+}
+for(const id of["nf-dir","nf-files"])$("#"+id).addEventListener("change",async e=>{const fs=[...e.target.files];e.target.value="";try{await loadXmlFiles(fs)}catch(err){console.error(err);nfMsg("Não foi possível ler os arquivos: "+esc(err.message||err),"warn")}});
+$("#off-export-nf").addEventListener("click",async()=>{
+  offMsg("Gerando arquivo…");
+  const lim=addDays(new Date().toISOString().slice(0,10),-430),db={};let n=0;
+  for(const c of OFF.clientes){const l=(OFF.notas[c.id]||[]).filter(x=>x.d>=lim);if(!l.length)continue;n+=l.length;db[await sha("ef:"+normCode(c.codigo))]=await enc(l,normCode(c.codigo))}
+  download("notas.js",`/* Extrato Fácil — notas fiscais dos clientes (criptografado, cada empresa só abre as próprias).\n   Gerado em ${new Date().toLocaleString("pt-BR")} pela Área do escritório. Não edite à mão. */\nwindow.EF_NOTAS=${JSON.stringify(db)};\n`,"text/javascript");
+  OFF.dirtyN=false;renderOffice();offMsg(`notas.js baixado com ${n} nota${n!==1?"s":""}. No GitHub, substitua o arquivo notas.js por este (Add file → Upload files).`,"ok");
+});
+
 /* ---------- abrir empresa ---------- */
 function migrate(d){
   // contas com o mesmo nome viram uma só
@@ -203,7 +377,9 @@ function openEmpresa(info,locked){
   d.empresa=Object.assign({nome:"",fantasia:"",cnpj:"",cidade:"",competencia:""},d.empresa||{},info);
   migrate(d);S=d;LOCKED=locked;filter="todos";q="";fconta="";CUR=null;OPEN.clear();$("#q").value="";
   $("#status").hidden=true;$("#map").hidden=true;$("#exp-warn").hidden=true;
+  const nfN=applyNotas();
   show("v-app");renderModebar();renderEmpresa();renderCats();renderContas();renderNames();renderList();
+  if(nfN)showStatus(`${nfN} lançamento${nfN>1?"s":""} já veio com a nota fiscal encontrada pelo escritório.`,"ok");
 }
 
 /* ---------- empresa ---------- */
@@ -303,6 +479,7 @@ function cardHTML(r,pos,tot){
   <div class="q"><span class="q-t">${t==="pag"?"Esse pagamento foi de quê?":"Esse recebimento foi de quê?"}</span><div class="opts">
     ${topCats(r).map(c=>`<button type="button" class="opt" data-act="cat" data-v="${esc(c)}" aria-pressed="${r.cat===c}">${esc(c)}</button>`).join("")}
     <select id="cat-${r.id}" data-k="cat" aria-label="Outra categoria">${catOptions(r)}</select></div></div>
+  ${(()=>{const sg=nfSug(r);return sg.length?`<div class="q"><span class="q-t">Notas fiscais que podem ser deste lançamento <span class="opt-l">(toque para usar)</span></span><div class="opts">${sg.map(p=>`<button type="button" class="opt" data-act="nf" data-v="${esc(p.key)}">NF ${esc(p.nf.n)}${p.parc?" parc. "+p.parc:""} · ${esc(tcase(p.nf.x).slice(0,30))} · ${brl.format(p.valor)}</button>`).join("")}</div></div>`:""})()}
   <label class="q"><span class="q-t">${t==="pag"?"Quem recebeu?":"Quem pagou?"}${CONFIG.nomeObrigatorio?"":' <span class="opt-l">(se souber)</span>'}</span><input id="nome-${r.id}" data-k="nome" list="dl-nomes" value="${esc(r.nome)}" placeholder="${t==="pag"?"Nome do fornecedor":"Nome do cliente"}"></label>
   <div class="q"><span class="q-t">${t==="pag"?"Você tem a nota fiscal desse pagamento?":"Você emitiu nota fiscal para esse recebimento?"}</span><div class="opts">
     ${[["sim","Sim"],["nao","Não"],["np","Não precisa"]].map(([v,l])=>`<button type="button" class="opt" data-act="nota" data-v="${v}" aria-pressed="${r.nota===v}">${l}</button>`).join("")}</div>
@@ -312,7 +489,7 @@ function cardHTML(r,pos,tot){
   </article>`;
 }
 function lineHTML(r){
-  const tag=r.duvida?'<span class="tag warn">o escritório confirma com você</span>':r.auto==="memo"?'<span class="tag memo">igual ao mês anterior</span>':r.auto==="regra"?'<span class="tag">preenchido sozinho</span>':r.auto==="igual"?'<span class="tag">repetido</span>':"";
+  const tag=r.duvida?'<span class="tag warn">o escritório confirma com você</span>':r.auto==="memo"?'<span class="tag memo">igual ao mês anterior</span>':r.auto==="nf"?'<span class="tag memo">nota fiscal encontrada</span>':r.auto==="nfv"?'<span class="tag memo">nota encontrada pelo valor</span>':r.auto==="regra"?'<span class="tag">preenchido sozinho</span>':r.auto==="igual"?'<span class="tag">repetido</span>':"";
   return `<div class="row line" data-id="${r.id}" data-state="ok"><div class="l-name">${esc(r.nome||r.desc)}${tag}</div>${valHTML(r)}
   <div class="l-info">${fmtDate(r.data)} · ${r.duvida?"Marcado como dúvida":esc(r.cat)+" · "+(NOTA_TXT[r.nota]||"")}${r.nome?" · "+esc(r.desc):""}${contaTxt(r)}</div><button type="button" class="btn-link" data-act="open">Alterar</button></div>`;
 }
@@ -404,7 +581,8 @@ $("#f-conta").addEventListener("change",e=>{fconta=e.target.value;renderList()})
 const rowsEl=$("#lists");
 rowsEl.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const r=findRow(b);if(!r)return;const act=b.dataset.act;
-  if(act==="nota"){const s=snap(r);r.nota=r.nota===b.dataset.v?"":b.dataset.v;r.duvida=false;r.auto="";settle(r,s)}
+  if(act==="nota"){const s=snap(r);r.nota=r.nota===b.dataset.v?"":b.dataset.v;r.duvida=false;r.auto="";if(r.nota!=="sim"&&r.nfKey){delete r.nfKey;r.numNota=""}settle(r,s)}
+  else if(act==="nf"){const p=nfPart(b.dataset.v);if(!p)return;const s=snap(r);nfApply(r,p,"");settle(r,s)}
   else if(act==="cat"){setCat(r,b.dataset.v)}
   else if(act==="duvida"){const s=snap(r);r.duvida=true;settle(r,Object.assign(s,{done:false}))}
   else if(act==="tipo"){r.valor=-r.valor;if(r.cat&&!(PREFS.cats[tipoOf(r)]||[]).includes(r.cat))r.cat="";if(isDone(r))OPEN.add(r.id);else CUR=r.id;save();renderList()}
@@ -477,13 +655,14 @@ const rowKey=r=>r.fitid?("F"+r.conta+"|"+r.fitid):(r.conta+"|"+r.data+"|"+Number
 function addRows(list,keepComp){
   // repetido = já existia antes desta importação (lançamentos iguais no mesmo dia dentro do mesmo extrato são mantidos)
   const have={};for(const r of S.rows){const k=rowKey(r);have[k]=(have[k]||0)+1}
-  const mem=memoria(),meses={};let add=0,dup=0;
+  const mem=memoria(),meses={},novas=[];let add=0,dup=0;
   for(const r of list){
     if(!r.data||!isFinite(r.valor)||r.valor===0)continue;
     const k=rowKey(r);if(have[k]>0){have[k]--;dup++;continue}
-    const row=Object.assign({id:uid(),nota:"",numNota:"",cat:"",nome:"",obs:""},r);prefill(row,mem);S.rows.push(row);add++;
+    const row=Object.assign({id:uid(),nota:"",numNota:"",cat:"",nome:"",obs:""},r);prefill(row,mem);S.rows.push(row);novas.push(row);add++;
     const m=row.data.slice(0,7);meses[m]=(meses[m]||0)+1;
   }
+  if(NOTAS.length&&novas.length)nfPass(novas,nfUsed());
   if(add&&!keepComp){const best=Object.keys(meses).sort((a,b)=>meses[b]-meses[a]||b.localeCompare(a))[0];if(best)S.empresa.competencia=best}
   save();filter="todos";CUR=null;renderNames();renderContas();renderList();
   return{add,dup};
@@ -853,12 +1032,16 @@ function showExp(msg,kind){const w=$("#exp-warn");w.hidden=false;w.className="st
 const serial=iso=>{const[y,m,d]=iso.split("-").map(Number);return(Date.UTC(y,m-1,d)-Date.UTC(1899,11,30))/86400000};
 function buildWorkbook(){
   const wb=XLSX.utils.book_new();const rows=[...M()].sort((a,b)=>(a.data||"").localeCompare(b.data||""));
-  const H=["Data","Descrição do extrato","Tipo","Valor","Possui nota?","Nº da nota","Categoria","Fornecedor / Cliente","Observação","Situação","Conta","Movimentação interna"];
+  const H=["Data","Descrição do extrato","Tipo","Valor","Possui nota?","Nº da nota","Categoria","Fornecedor / Cliente","Observação","Situação","Conta","Movimentação interna","Nota no XML (escritório)"];
+  const usedNF=NOTAS.length?nfUsed():new Set(),xml=new Map();
+  if(NOTAS.length)for(const r of[...S.rows].sort((a,b)=>(a.data||"").localeCompare(b.data||""))){
+    if(r.nfKey){const p=nfPart(r.nfKey);if(p)xml.set(r,p)}
+    else if(!isNeutra(r)){const p=nfBest(r,usedNF,true);if(p){usedNF.add(p.key);xml.set(r,p)}}}
   const sit=r=>r.duvida?"Dúvida":isDone(r)?"Classificado":"Pendente";
-  const line=r=>[serial(r.data),r.desc,tipoOf(r)==="pag"?"Pagamento":"Recebimento",r.valor,r.nota==="sim"?"Sim":r.nota==="nao"?"Não":r.nota==="np"?"Não se aplica":"",r.numNota,r.cat,r.nome,r.obs,sit(r),contaNome(r.conta),isNeutra(r)?"Sim":""];
+  const line=r=>[serial(r.data),r.desc,tipoOf(r)==="pag"?"Pagamento":"Recebimento",r.valor,r.nota==="sim"?"Sim":r.nota==="nao"?"Não":r.nota==="np"?"Não se aplica":"",r.numNota,r.cat,r.nome,r.obs,sit(r),contaNome(r.conta),isNeutra(r)?"Sim":"",xml.has(r)?xml.get(r).nf.n+(xml.get(r).parc?" ("+xml.get(r).parc+")":""):""];
   const sheet=(list,name)=>{const ws=XLSX.utils.aoa_to_sheet([H,...list.map(line)]);
     for(let i=1;i<=list.length;i++){const a=ws["A"+(i+1)];if(a)a.z="dd/mm/yyyy";const v=ws["D"+(i+1)];if(v)v.z="#,##0.00;[Red]-#,##0.00"}
-    ws["!cols"]=[12,46,13,14,13,12,30,32,30,13,30,14].map(w=>({wch:w}));ws["!autofilter"]={ref:"A1:L"+(list.length+1)};XLSX.utils.book_append_sheet(wb,ws,name)};
+    ws["!cols"]=[12,46,13,14,13,12,30,32,30,13,30,14,16].map(w=>({wch:w}));ws["!autofilter"]={ref:"A1:M"+(list.length+1)};XLSX.utils.book_append_sheet(wb,ws,name)};
   sheet(rows,"Lançamentos");
   const g={};
   for(const r of rows){const t=isNeutra(r)?"mov":tipoOf(r),c=(r.cat||"(sem categoria)")+(t==="mov"?(r.valor>0?" (entrada)":" (saída)"):"");const k=t+"|"+c;g[k]=g[k]||{t,c,n:0,tot:0,cn:0,sn:0,pd:0};const o=g[k];o.n++;o.tot+=Math.abs(r.valor);if(r.nota==="sim")o.cn+=Math.abs(r.valor);else if(r.nota==="nao")o.sn+=Math.abs(r.valor);else if(!r.nota)o.pd+=Math.abs(r.valor)}
@@ -876,6 +1059,16 @@ function buildWorkbook(){
   wc["!cols"]=[40,12,18,18,16,26,26,10].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,wc,"Resumo por banco");
   sheet(rows.filter(r=>r.nota==="nao"),"Sem nota");
   const pend=rows.filter(r=>!isDone(r)||r.duvida);if(pend.length)sheet(pend,"Pendentes");
+  if(NOTAS.length){
+    const comp=S.empresa.competencia,nl=[["Tipo","Nº da nota","Emissão","Fornecedor / Cliente","CNPJ","Valor da nota","Parcela","Vencimento","Valor da parcela"]];
+    for(const nf of[...NOTAS].sort((a,b)=>a.d.localeCompare(b.d)))for(const p of nfCanon(nf)){
+      if(usedNF.has(p.key)||usedNF.has(nf.k+"#T"))continue;
+      if(comp&&!nf.d.startsWith(comp)&&!String(p.venc).startsWith(comp))continue;
+      nl.push([nf.t==="E"?"Entrada":"Saída",nf.n,serial(nf.d),nf.x,cnpjFmt(nf.c),nf.v,p.parc,p.venc?serial(p.venc):"",p.valor]);
+    }
+    const wn=XLSX.utils.aoa_to_sheet(nl);for(let i=2;i<=nl.length;i++){for(const c of["C","H"]){const x=wn[c+i];if(x&&typeof x.v==="number")x.z="dd/mm/yyyy"}for(const c of["F","I"]){const x=wn[c+i];if(x)x.z="#,##0.00"}}
+    wn["!cols"]=[9,12,12,40,20,14,9,12,14].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,wn,"Notas sem lançamento");
+  }
   const T=totais(rows);
   const e=XLSX.utils.aoa_to_sheet([["Empresa",S.empresa.nome],["Nome fantasia",S.empresa.fantasia||""],["CNPJ",cnpjFmt(S.empresa.cnpj)],["Contas bancárias",S.contas.filter(c=>rows.some(r=>r.conta===c.id)).map(c=>c.nome).join("; ")],["Competência",compLabel()||"Todos os meses"],["Contador",`${CONFIG.escritorio} – ${CONFIG.nome} – ${CONFIG.crc}`],["Gerado em",new Date().toLocaleString("pt-BR")],["Lançamentos",rows.length],["Classificados",rows.filter(r=>isDone(r)&&!r.duvida).length],["Pendentes",rows.filter(r=>!isDone(r)).length],["Com dúvida",rows.filter(r=>r.duvida).length],
     [],["Recebimentos",T.ent],["Pagamentos",T.sai],["Aplicações",T.apl],["Resgates de aplicação",T.res],["Transferências entre contas (saídas)",T.trS],["Transferências entre contas (entradas)",T.trE],["Sem nota fiscal",T.sn]]);
