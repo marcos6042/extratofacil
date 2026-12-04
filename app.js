@@ -113,13 +113,20 @@ function nfName(desc,nf){
   const tail=k.split(" "+w[0]+" ").pop().trim().split(" ")[0]||"";   // segundo termo cortado no extrato
   return tail.length>=3&&w[1].startsWith(tail);
 }
+const rowKeys=r=>r.nfKey?String(r.nfKey).split("|"):[];
 const nfPart=key=>{for(const nf of NOTAS){if(key.startsWith(nf.k+"#")){const p=nfParts(nf).find(p=>p.key===key);if(p)return p}}return null};
 function nfUsed(){
   const used=new Set();
   for(const r of S.rows){
-    if(r.nfKey){used.add(r.nfKey);continue}
-    const num=String(r.numNota||"").split("(")[0].replace(/\D/g,"").replace(/^0+/,"");if(!num)continue;
-    for(const nf of NOTAS){if(String(nf.n).replace(/^0+/,"")!==num)continue;const p=nfParts(nf).find(p=>eqv(p.valor,Math.abs(r.valor))&&nfFree(p,used));if(p){used.add(p.key);break}}
+    if(r.nfKey){for(const k of rowKeys(r))used.add(k);continue}
+    // sem vínculo gravado (ex.: planilha restaurada): reconhece pelo número digitado, inclusive "123, 124"
+    const nums=String(r.numNota||"").split(/[,;+]|\be\b/).map(s=>s.split("(")[0].replace(/\D/g,"").replace(/^0+/,"")).filter(Boolean);
+    for(const num of nums)for(const nf of NOTAS){
+      if(String(nf.n).replace(/^0+/,"")!==num||(nf.t==="E")!==(r.valor<0))continue;
+      const p=nfParts(nf).find(p=>eqv(p.valor,Math.abs(r.valor))&&nfFree(p,used));
+      if(p){used.add(p.key);break}
+      if(nums.length>1&&nfName(r.desc,nf)&&nfFree({key:nf.k+"#T",nf},used)){used.add(nf.k+"#T");break}
+    }
   }
   return used;
 }
@@ -145,8 +152,30 @@ function nfBest(r,used,strict){
   if(S.rows.filter(o=>!o.nfKey&&(o.valor<0)===(r.valor<0)&&eqv(o.valor,r.valor)&&o.data>=lo&&o.data<=hi).length!==1)return null;
   return p;
 }
-function nfApply(r,p,how){
-  r.nota="sim";r.numNota=p.nf.n+(p.parc?" ("+p.parc+")":"");r.nfKey=p.key;r.duvida=false;
+/* um lançamento pode pagar (ou receber) várias notas do mesmo fornecedor/cliente de uma vez:
+   procura o conjunto de notas livres, com o mesmo nome, cuja soma dá exatamente o valor */
+function nfCombo(r,used){
+  const alvo=Math.round(Math.abs(r.valor)*100),canon=new Set();
+  for(const nf of NOTAS)for(const p of nfCanon(nf))canon.add(p.key);
+  const c=nfCands(r).filter(x=>x.name&&canon.has(x.p.key)&&nfFree(x.p,used)).sort((a,b)=>a.p.venc.localeCompare(b.p.venc)||a.p.key.localeCompare(b.p.key)).slice(0,16)
+    .map(x=>({p:x.p,v:Math.round(x.p.valor*100)})).filter(x=>x.v>0&&x.v<alvo);
+  if(c.length<2||c.reduce((a,x)=>a+x.v,0)<alvo)return null;
+  const sols=[];
+  const go=(i,left,pick)=>{
+    if(sols.length>=20)return;
+    if(left===0){if(pick.length>=2)sols.push([...pick]);return}
+    if(left<0||i>=c.length||pick.length>=8)return;
+    pick.push(c[i]);go(i+1,left-c[i].v,pick);pick.pop();go(i+1,left,pick);
+  };
+  go(0,alvo,[]);
+  if(!sols.length)return null;
+  const sig=s=>s.map(x=>x.v).sort((a,b)=>a-b).join("+");
+  if(sols.some(s=>sig(s)!==sig(sols[0])))return null;   // mais de uma combinação diferente: deixa o cliente escolher
+  return sols[0].map(x=>x.p);
+}
+function nfApply(r,ps,how){
+  ps=[].concat(ps);const p=ps[0];
+  r.nota="sim";r.numNota=ps.map(x=>x.nf.n+(x.parc?" ("+x.parc+")":"")).join(", ");r.nfKey=ps.map(x=>x.key).join("|");r.duvida=false;
   if(how||!String(r.nome||"").trim())r.nome=tcase(p.nf.x);
   if(!r.cat){
     const t=tipoOf(r),l=PREFS.cats[t]||[],prev=S.rows.find(o=>o!==r&&o.cat&&!o.duvida&&tipoOf(o)===t&&normKey(o.nome)===normKey(r.nome));
@@ -156,8 +185,11 @@ function nfApply(r,p,how){
 }
 function nfFill(r,used,strict){
   if(!NOTAS.length||r.nfKey||r.duvida||isNeutra(r)||String(r.numNota||"").trim())return false;
-  const p=nfBest(r,used,strict||r.nota==="np");if(!p)return false;
-  used.add(p.key);nfApply(r,p,nfName(r.desc,p.nf)?"nf":"nfv");return true;
+  const p=nfBest(r,used,strict||r.nota==="np");
+  if(p){used.add(p.key);nfApply(r,p,nfName(r.desc,p.nf)?"nf":"nfv");return true}
+  if(!strict)return false;
+  const ps=nfCombo(r,used);if(!ps)return false;
+  for(const x of ps)used.add(x.key);nfApply(r,ps,"nf");return true;
 }
 /* primeiro quem casa por nome e valor; só depois, com o que sobrou, quem casa apenas pelo valor */
 function nfPass(list,used){
@@ -170,8 +202,8 @@ function applyNotas(){
   const n=nfPass(S.rows.filter(r=>!isDone(r)),nfUsed());if(n)save();return n;
 }
 function nfSug(r){
-  if(!NOTAS.length||r.nfKey||isNeutra(r))return[];const used=nfUsed();
-  return nfCands(r).filter(x=>nfFree(x.p,used)).sort((a,b)=>(b.val+b.name)-(a.val+a.name)||a.dist-b.dist).slice(0,4).map(x=>x.p);
+  if(!NOTAS.length||isNeutra(r))return[];const used=nfUsed(),mais=!!r.nfKey;
+  return nfCands(r).filter(x=>nfFree(x.p,used)&&!x.p.key.endsWith("#B")&&(!mais||x.name)).sort((a,b)=>(b.val+b.name)-(a.val+a.name)||a.dist-b.dist).slice(0,6).map(x=>x.p);
 }
 /* leitura do XML: NF-e (completa ou resumo da SEFAZ), NFS-e do padrão nacional, CT-e e eventos de cancelamento */
 function parseNFe(text){
@@ -479,7 +511,7 @@ function cardHTML(r,pos,tot){
   <div class="q"><span class="q-t">${t==="pag"?"Esse pagamento foi de quê?":"Esse recebimento foi de quê?"}</span><div class="opts">
     ${topCats(r).map(c=>`<button type="button" class="opt" data-act="cat" data-v="${esc(c)}" aria-pressed="${r.cat===c}">${esc(c)}</button>`).join("")}
     <select id="cat-${r.id}" data-k="cat" aria-label="Outra categoria">${catOptions(r)}</select></div></div>
-  ${(()=>{const sg=nfSug(r);return sg.length?`<div class="q"><span class="q-t">Notas fiscais que podem ser deste lançamento <span class="opt-l">(toque para usar)</span></span><div class="opts">${sg.map(p=>`<button type="button" class="opt" data-act="nf" data-v="${esc(p.key)}">NF ${esc(p.nf.n)}${p.parc?" parc. "+p.parc:""} · ${esc(tcase(p.nf.x).slice(0,30))} · ${brl.format(p.valor)}</button>`).join("")}</div></div>`:""})()}
+  ${(()=>{const sg=nfSug(r),ks=rowKeys(r).map(nfPart).filter(Boolean);return sg.length?`<div class="q"><span class="q-t">${ks.length?"Somar outra nota a este lançamento":"Notas fiscais que podem ser deste lançamento"} <span class="opt-l">(toque para usar; pode ser mais de uma)</span></span>${ks.length?`<span class="opt-l">Notas marcadas: ${brl.format(ks.reduce((a,p)=>a+p.valor,0))} de ${brl.format(Math.abs(r.valor))}</span>`:""}<div class="opts">${sg.map(p=>`<button type="button" class="opt" data-act="nf" data-v="${esc(p.key)}">NF ${esc(p.nf.n)}${p.parc?" parc. "+p.parc:""} · ${esc(tcase(p.nf.x).slice(0,30))} · ${brl.format(p.valor)}</button>`).join("")}</div></div>`:""})()}
   <label class="q"><span class="q-t">${t==="pag"?"Quem recebeu?":"Quem pagou?"}${CONFIG.nomeObrigatorio?"":' <span class="opt-l">(se souber)</span>'}</span><input id="nome-${r.id}" data-k="nome" list="dl-nomes" value="${esc(r.nome)}" placeholder="${t==="pag"?"Nome do fornecedor":"Nome do cliente"}"></label>
   <div class="q"><span class="q-t">${t==="pag"?"Você tem a nota fiscal desse pagamento?":"Você emitiu nota fiscal para esse recebimento?"}</span><div class="opts">
     ${[["sim","Sim"],["nao","Não"],["np","Não precisa"]].map(([v,l])=>`<button type="button" class="opt" data-act="nota" data-v="${v}" aria-pressed="${r.nota===v}">${l}</button>`).join("")}</div>
@@ -558,8 +590,8 @@ function renderNames(){const set=new Set(S.rows.map(r=>String(r.nome||"").trim()
 function findRow(el){const a=el.closest(".row");return a?S.rows.find(r=>r.id===a.dataset.id):null}
 const rowEl=r=>document.querySelector(`#lists [data-id="${r.id}"]`);
 function goNext(){const p=visible().filter(r=>!isDone(r)),c=curRow(p),el=c?rowEl(c):$("#p-exp");if(el)el.scrollIntoView({block:c?"nearest":"start",behavior:"smooth"})}
-const snap=r=>({cat:r.cat,nota:r.nota,nome:r.nome,duvida:!!r.duvida,auto:r.auto||"",done:isDone(r)});
-const unsnap=(r,s)=>{r.cat=s.cat;r.nota=s.nota;r.nome=s.nome;r.duvida=s.duvida;r.auto=s.auto};
+const snap=r=>({numNota:r.numNota,nfKey:r.nfKey||"",cat:r.cat,nota:r.nota,nome:r.nome,duvida:!!r.duvida,auto:r.auto||"",done:isDone(r)});
+const unsnap=(r,s)=>{r.numNota=s.numNota;if(s.nfKey)r.nfKey=s.nfKey;else delete r.nfKey;r.cat=s.cat;r.nota=s.nota;r.nome=s.nome;r.duvida=s.duvida;r.auto=s.auto};
 function settle(r,before){
   const done=isDone(r);let spread=[];
   if(done&&!before.done&&!r.duvida){
@@ -582,7 +614,7 @@ const rowsEl=$("#lists");
 rowsEl.addEventListener("click",e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const r=findRow(b);if(!r)return;const act=b.dataset.act;
   if(act==="nota"){const s=snap(r);r.nota=r.nota===b.dataset.v?"":b.dataset.v;r.duvida=false;r.auto="";if(r.nota!=="sim"&&r.nfKey){delete r.nfKey;r.numNota=""}settle(r,s)}
-  else if(act==="nf"){const p=nfPart(b.dataset.v);if(!p)return;const s=snap(r);nfApply(r,p,"");settle(r,s)}
+  else if(act==="nf"){const p=nfPart(b.dataset.v);if(!p)return;const s=snap(r);nfApply(r,[...rowKeys(r).map(nfPart).filter(Boolean),p],"");settle(r,s)}
   else if(act==="cat"){setCat(r,b.dataset.v)}
   else if(act==="duvida"){const s=snap(r);r.duvida=true;settle(r,Object.assign(s,{done:false}))}
   else if(act==="tipo"){r.valor=-r.valor;if(r.cat&&!(PREFS.cats[tipoOf(r)]||[]).includes(r.cat))r.cat="";if(isDone(r))OPEN.add(r.id);else CUR=r.id;save();renderList()}
@@ -1035,10 +1067,10 @@ function buildWorkbook(){
   const H=["Data","Descrição do extrato","Tipo","Valor","Possui nota?","Nº da nota","Categoria","Fornecedor / Cliente","Observação","Situação","Conta","Movimentação interna","Nota no XML (escritório)"];
   const usedNF=NOTAS.length?nfUsed():new Set(),xml=new Map();
   if(NOTAS.length)for(const r of[...S.rows].sort((a,b)=>(a.data||"").localeCompare(b.data||""))){
-    if(r.nfKey){const p=nfPart(r.nfKey);if(p)xml.set(r,p)}
-    else if(!isNeutra(r)){const p=nfBest(r,usedNF,true);if(p){usedNF.add(p.key);xml.set(r,p)}}}
+    if(r.nfKey){const ps=rowKeys(r).map(nfPart).filter(Boolean);if(ps.length)xml.set(r,ps)}
+    else if(!isNeutra(r)){const p=nfBest(r,usedNF,true),ps=p?[p]:nfCombo(r,usedNF);if(ps){for(const x of ps)usedNF.add(x.key);xml.set(r,ps)}}}
   const sit=r=>r.duvida?"Dúvida":isDone(r)?"Classificado":"Pendente";
-  const line=r=>[serial(r.data),r.desc,tipoOf(r)==="pag"?"Pagamento":"Recebimento",r.valor,r.nota==="sim"?"Sim":r.nota==="nao"?"Não":r.nota==="np"?"Não se aplica":"",r.numNota,r.cat,r.nome,r.obs,sit(r),contaNome(r.conta),isNeutra(r)?"Sim":"",xml.has(r)?xml.get(r).nf.n+(xml.get(r).parc?" ("+xml.get(r).parc+")":""):""];
+  const line=r=>[serial(r.data),r.desc,tipoOf(r)==="pag"?"Pagamento":"Recebimento",r.valor,r.nota==="sim"?"Sim":r.nota==="nao"?"Não":r.nota==="np"?"Não se aplica":"",r.numNota,r.cat,r.nome,r.obs,sit(r),contaNome(r.conta),isNeutra(r)?"Sim":"",xml.has(r)?xml.get(r).map(p=>p.nf.n+(p.parc?" ("+p.parc+")":"")).join(", "):""];
   const sheet=(list,name)=>{const ws=XLSX.utils.aoa_to_sheet([H,...list.map(line)]);
     for(let i=1;i<=list.length;i++){const a=ws["A"+(i+1)];if(a)a.z="dd/mm/yyyy";const v=ws["D"+(i+1)];if(v)v.z="#,##0.00;[Red]-#,##0.00"}
     ws["!cols"]=[12,46,13,14,13,12,30,32,30,13,30,14,16].map(w=>({wch:w}));ws["!autofilter"]={ref:"A1:M"+(list.length+1)};XLSX.utils.book_append_sheet(wb,ws,name)};
